@@ -5,26 +5,26 @@ WiFiManager wm;
 void webServerCallBackIntitial()
 {
     displayStatus("Connection for Saved Wi-Fi Failed.", 300);
-    displayStatus("Connect to BILL-BOT Wi-Fi for changing System's Wi-Fi.", 100);
+    displayStatus("Connect to " + adminWifiName + " Wi-Fi for changing System's Wi-Fi.", 100);
 }
 
 void webServerCallBackNoInternet()
 {
     displayStatus("Wi-Fi has no Internet.", 300);
-    displayStatus("Connect to BILL-BOT Wi-Fi for changing System's Wi-Fi.", 100);
+    displayStatus("Connect to " + adminWifiName + " Wi-Fi for changing System's Wi-Fi.", 100);
 }
 
 void webServerCallBackLost()
 {
     displayStatus("Wi-Fi Lost.", 300);
-    displayStatus("Connect to BILL-BOT Wi-Fi for changing System's Wi-Fi.", 100);
+    displayStatus("Connect to " + adminWifiName + " Wi-Fi for changing System's Wi-Fi.", 100);
 }
 
 void setupWifi()
 {
     wm.setWiFiAutoReconnect(true);
     wm.setWebServerCallback(webServerCallBackIntitial);
-    wm.setConfigPortalTimeout(60);
+    wm.setConfigPortalTimeout(180);
 
     // Serial.println("Connecting to Wi-Fi...");
     displayStatus("Connecting to Wi-Fi...", 300);
@@ -92,7 +92,7 @@ void openConfigPortal(String reason, bool isLost)
 {
     Serial.println(reason);
 
-    wm.setConfigPortalTimeout(15);
+    wm.setConfigPortalTimeout(180);
     wm.setBreakAfterConfig(false);
     wm.setWebServerCallback(isLost ? webServerCallBackLost : webServerCallBackNoInternet);
 

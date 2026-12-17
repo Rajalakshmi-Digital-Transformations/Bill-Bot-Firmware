@@ -68,9 +68,6 @@ void printLogo()
 
 void printHeader(String date, String time, String billNo, String counterName, String userName)
 {
-    // Print the brand logo watermark at the top
-    printLogo();
-
     // Center alignment and bold for main canteen header
     printer.write(jusify_center_command, sizeof(jusify_center_command));
     printer.write(bold_on_command, sizeof(bold_on_command));
