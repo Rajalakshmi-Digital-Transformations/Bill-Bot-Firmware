@@ -21,10 +21,10 @@ const String orderDeliveredUrl = serverBaseUrl + "/api/terminals/orders/";
 // Device logging endpoint
 const String logUrl          = serverBaseUrl + "/api/device-logs";
 
-// OTA firmware updates (GitHub Releases)
-const String versionUrl     = "https://github.com/Rajalakshmi-Digital-Transformations/Bill-Bot-Firmware/releases/latest/download/version.txt";
-const String firmwareUrl    = "https://github.com/Rajalakshmi-Digital-Transformations/Bill-Bot-Firmware/releases/latest/download/firmware.bin";
-const String firmwareMd5Url = "https://github.com/Rajalakshmi-Digital-Transformations/Bill-Bot-Firmware/releases/latest/download/firmware.md5";
+// OTA firmware updates (mirrored on backend from GitHub Releases)
+const String versionUrl     = "https://ota.rit-services.in/version.txt";
+const String firmwareUrl    = "https://ota.rit-services.in/firmware.bin";
+const String firmwareMd5Url = "https://ota.rit-services.in/firmware.md5";
 
 const String internetCheckUrl = "http://clients3.google.com/generate_204";
 

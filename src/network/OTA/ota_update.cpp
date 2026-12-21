@@ -2,8 +2,11 @@
 
 namespace
 {
-  const int OTA_MAX_RETRIES = 2;
+  const int OTA_MAX_RETRIES = 4;
+  const int OTA_MAX_REDIRECTS = 5;
   const int OTA_HTTP_TIMEOUT_MS = 30000;
+  const int OTA_CONNECT_TIMEOUT_MS = 15000;
+  const int OTA_HANDSHAKE_TIMEOUT_S = 15;
   const size_t OTA_STREAM_CHUNK_SIZE = 1024;
   const uint32_t OTA_READ_STALL_TIMEOUT_MS = 15000;
 
@@ -34,7 +37,6 @@ namespace
     String sMin = v.substring(firstDot + 1, secondDot);
     String sPat = v.substring(secondDot + 1);
 
-    // Strip optional pre-release/build suffix (e.g. "1.2.3-beta")
     int suffixIdx = sPat.indexOf('-');
     if (suffixIdx > 0)
       sPat = sPat.substring(0, suffixIdx);
@@ -62,7 +64,6 @@ namespace
     return true;
   }
 
-  // Returns true only when remote is strictly newer than local
   bool isNewerVersion(const String &remoteVer, const String &localVer)
   {
     int rMaj = 0, rMin = 0, rPat = 0;
@@ -98,44 +99,139 @@ namespace
     return true;
   }
 
-  bool fetchTextFile(const String &url, String &outBody)
+  // Extract tag version from a GitHub release URL like:
+  // https://github.com/ORG/REPO/releases/download/v1.0.1/version.txt
+  String extractVersionFromUrl(const String &url)
+  {
+    const String marker = "/releases/download/";
+    int idx = url.indexOf(marker);
+    if (idx < 0)
+      return "";
+    int start = idx + marker.length();
+    int slash = url.indexOf('/', start);
+    if (slash <= start)
+      return "";
+    return normalizeVersion(url.substring(start, slash));
+  }
+
+  // Performs a single HTTPS hop with a fresh WiFiClientSecure.
+  // If response is 3xx, writes Location header to outLocation and returns the 3xx code.
+  int singleHttpsGet(const String &url, WiFiClientSecure &client, HTTPClient &http, String &outLocation)
+  {
+    client.setInsecure();
+    client.setHandshakeTimeout(OTA_HANDSHAKE_TIMEOUT_S);
+
+    const char *headerKeys[] = {"Location"};
+    if (!http.begin(client, url))
+    {
+      Serial.printf("[OTA] http.begin failed for %s\n", url.c_str());
+      return -100;
+    }
+
+    http.collectHeaders(headerKeys, 1);
+    http.setConnectTimeout(OTA_CONNECT_TIMEOUT_MS);
+    http.setTimeout(OTA_HTTP_TIMEOUT_MS);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    http.setReuse(false);
+    http.addHeader("Cache-Control", "no-cache");
+    http.addHeader("User-Agent", "Bill-Bot-ESP32-OTA/" FIRMWARE_VERSION);
+
+    int code = http.GET();
+    if (code >= 300 && code < 400)
+    {
+      outLocation = http.header("Location");
+    }
+    return code;
+  }
+
+  // Fetches text content from a URL, creating a fresh TLS client for every redirect hop.
+  bool fetchTextFile(const String &startUrl, String &outBody)
   {
     for (int attempt = 1; attempt <= OTA_MAX_RETRIES; attempt++)
     {
       if (WiFi.status() != WL_CONNECTED)
         return false;
 
-      WiFiClientSecure client;
-      client.setInsecure();
+      String currentUrl = startUrl;
+      bool done = false;
 
-      HTTPClient http;
-      String requestUrl = url + (url.indexOf('?') >= 0 ? "&" : "?") + "t=" + String(millis());
-
-      if (!http.begin(client, requestUrl))
+      for (int hop = 0; hop < OTA_MAX_REDIRECTS; hop++)
       {
-        Serial.printf("[OTA] Attempt %d: http.begin failed for %s\n", attempt, url.c_str());
+        WiFiClientSecure client;
+        HTTPClient http;
+        String location = "";
+
+        int code = singleHttpsGet(currentUrl, client, http, location);
+        if (code == HTTP_CODE_OK)
+        {
+          outBody = http.getString();
+          outBody.trim();
+          http.end();
+          client.stop();
+          return true;
+        }
+
+        if (code >= 300 && code < 400 && !location.isEmpty())
+        {
+          http.end();
+          client.stop();
+          currentUrl = location;
+          continue;
+        }
+
+        Serial.printf("[OTA] Attempt %d/%d hop %d: GET %s -> HTTP %d (free heap: %u)\n",
+                      attempt, OTA_MAX_RETRIES, hop, currentUrl.c_str(), code, (unsigned)ESP.getFreeHeap());
+        http.end();
+        client.stop();
+        done = true;
+        break;
+      }
+
+      if (!done)
+      {
+        Serial.printf("[OTA] Attempt %d/%d: Too many redirects.\n", attempt, OTA_MAX_RETRIES);
+      }
+
+      if (attempt < OTA_MAX_RETRIES)
+        delay(2000);
+    }
+    return false;
+  }
+
+  // Fetch latest version string directly from versionUrl (ota.rit-services.in/version.txt)
+  bool fetchLatestVersion(String &outVersion)
+  {
+    return fetchTextFile(versionUrl, outVersion);
+  }
+
+  // Resolves redirects for a binary download URL using a fresh TLS client per hop.
+  bool resolveFinalUrl(const String &startUrl, String &outFinalUrl)
+  {
+    String currentUrl = startUrl;
+    for (int hop = 0; hop < OTA_MAX_REDIRECTS; hop++)
+    {
+      WiFiClientSecure client;
+      HTTPClient http;
+      String location = "";
+
+      int code = singleHttpsGet(currentUrl, client, http, location);
+      http.end();
+      client.stop();
+
+      if (code >= 300 && code < 400 && !location.isEmpty())
+      {
+        currentUrl = location;
         continue;
       }
 
-      http.setTimeout(OTA_HTTP_TIMEOUT_MS);
-      http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-      http.setReuse(false);
-      http.addHeader("Cache-Control", "no-cache");
-      http.addHeader("User-Agent", "Bill-Bot-ESP32-OTA/" FIRMWARE_VERSION);
-
-      int responseCode = http.GET();
-      if (responseCode == HTTP_CODE_OK)
+      if (code == HTTP_CODE_OK)
       {
-        outBody = http.getString();
-        outBody.trim();
-        http.end();
+        outFinalUrl = currentUrl;
         return true;
       }
 
-      Serial.printf("[OTA] Attempt %d: GET %s returned HTTP %d\n", attempt, url.c_str(), responseCode);
-      http.end();
-      if (attempt < OTA_MAX_RETRIES)
-        delay(1000);
+      Serial.printf("[OTA] Resolve redirect hop %d failed: HTTP %d\n", hop, code);
+      return false;
     }
     return false;
   }
@@ -150,9 +246,16 @@ void checkFirmwareUpdate()
   }
 
   displayStatus("Checking for\nUpdates...", 300);
+  delay(1500);
+
+  Serial.printf("[OTA] Network: IP=%s GW=%s DNS=%s RSSI=%d dBm\n",
+                WiFi.localIP().toString().c_str(),
+                WiFi.gatewayIP().toString().c_str(),
+                WiFi.dnsIP().toString().c_str(),
+                WiFi.RSSI());
 
   String remoteRaw = "";
-  if (!fetchTextFile(versionUrl, remoteRaw))
+  if (!fetchLatestVersion(remoteRaw))
   {
     Serial.println("[OTA] Failed to fetch remote version.");
     displayStatus("Update check failed.\nContinuing...", 600);
@@ -178,7 +281,6 @@ void checkFirmwareUpdate()
   if (fetchTextFile(firmwareMd5Url, md5Raw))
   {
     md5Raw.trim();
-    // Handle formats like "<hash>  firmware.bin" or just "<hash>"
     int spaceIdx = md5Raw.indexOf(' ');
     if (spaceIdx > 0)
       md5Raw = md5Raw.substring(0, spaceIdx);
@@ -214,20 +316,35 @@ void performOTA(const String &expectedMd5)
 
     Serial.printf("[OTA] Download attempt %d/%d...\n", attempt, OTA_MAX_RETRIES);
 
+    // Resolve GitHub redirects cleanly with a fresh TLS client per hop
+    String finalUrl = firmwareUrl;
+    if (!resolveFinalUrl(firmwareUrl, finalUrl))
+    {
+      Serial.println("[OTA] Could not resolve firmware download URL.");
+      if (attempt < OTA_MAX_RETRIES)
+      {
+        delay(2000);
+        continue;
+      }
+      displayStatus("Failed to reach\nupdate server.", 1500);
+      return;
+    }
+
     WiFiClientSecure client;
     client.setInsecure();
+    client.setHandshakeTimeout(OTA_HANDSHAKE_TIMEOUT_S);
 
     HTTPClient http;
-    if (!http.begin(client, firmwareUrl))
+    if (!http.begin(client, finalUrl))
     {
       Serial.println("[OTA] Failed to initialize firmware HTTP client.");
       continue;
     }
 
+    http.setConnectTimeout(OTA_CONNECT_TIMEOUT_MS);
     http.setTimeout(OTA_HTTP_TIMEOUT_MS);
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     http.setReuse(false);
-    http.addHeader("Cache-Control", "no-cache");
     http.addHeader("User-Agent", "Bill-Bot-ESP32-OTA/" FIRMWARE_VERSION);
 
     int responseCode = http.GET();
@@ -235,8 +352,9 @@ void performOTA(const String &expectedMd5)
     {
       Serial.printf("[OTA] Firmware download failed. HTTP %d\n", responseCode);
       http.end();
+      client.stop();
       if (attempt < OTA_MAX_RETRIES)
-        delay(1500);
+        delay(2000);
       continue;
     }
 
@@ -245,8 +363,9 @@ void performOTA(const String &expectedMd5)
     {
       Serial.printf("[OTA] Invalid firmware size: %d\n", firmwareSize);
       http.end();
+      client.stop();
       if (attempt < OTA_MAX_RETRIES)
-        delay(1500);
+        delay(2000);
       continue;
     }
 
@@ -257,6 +376,7 @@ void performOTA(const String &expectedMd5)
       Serial.printf("[OTA] Update.begin failed. Error: %s\n", Update.errorString());
       displayStatus("Not enough space\nfor update.", 1000);
       http.end();
+      client.stop();
       return;
     }
 
@@ -330,6 +450,7 @@ void performOTA(const String &expectedMd5)
     }
 
     http.end();
+    client.stop();
 
     if (failed || written != (size_t)firmwareSize)
     {
