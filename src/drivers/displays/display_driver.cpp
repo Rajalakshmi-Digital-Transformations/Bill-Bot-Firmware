@@ -46,6 +46,11 @@ void my_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *color
 
 void setupDisplay()
 {
+    // Keep backlight off during panel init/clear
+    pinMode(27, OUTPUT);
+    digitalWrite(27, LOW);
+    delay(50);
+
     // LCD init
     lcd.begin();
     lcd.setRotation(3);
@@ -53,7 +58,6 @@ void setupDisplay()
     // lcd.setTouch(calData);
     delay(100);
     // background light pin
-    pinMode(27, OUTPUT);
     digitalWrite(27, HIGH);
 
     // lvgl init
