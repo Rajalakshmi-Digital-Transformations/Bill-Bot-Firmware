@@ -138,6 +138,17 @@ void handleDisplay()
     delay(5);
 }
 
+void resetDisplayForReboot()
+{
+    pinMode(27, OUTPUT);
+    digitalWrite(27, LOW);
+    lcd.fillScreen(TFT_BLACK);
+    lcd.startWrite();
+    lcd.writecommand(0x01); // ILI9341 SWRESET
+    lcd.endWrite();
+    delay(150);
+}
+
 LV_FONT_DECLARE(lv_font_montserrat_26);
 
 String truncateCustomerName(String userName)

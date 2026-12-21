@@ -12,6 +12,7 @@
 extern void setupDisplay();
 void displayStatus(String status, int milliseconds);
 void handleDisplay();
+void resetDisplayForReboot();
 String truncateCustomerName(String userName);
 
 #endif
