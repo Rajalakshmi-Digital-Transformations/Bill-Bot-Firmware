@@ -85,9 +85,16 @@ void create_screen_status_screen() {
             lv_img_set_src(obj, &img_test2);
         }
         {
+            lv_obj_t *obj = lv_img_create(parent_obj);
+            lv_img_set_src(obj, &img_rit_one);
+            lv_img_set_zoom(obj, 180);
+            lv_img_set_antialias(obj, true);
+            lv_obj_align(obj, LV_ALIGN_CENTER, 0, 92);
+        }
+        {
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.obj0 = obj;
-            lv_obj_set_pos(obj, 0, 23);
+            lv_obj_set_pos(obj, 0, 8);
             lv_obj_set_size(obj, LV_PCT(90), LV_SIZE_CONTENT);
             lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICK_FOCUSABLE|LV_OBJ_FLAG_GESTURE_BUBBLE|LV_OBJ_FLAG_PRESS_LOCK|LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_CHAIN_HOR|LV_OBJ_FLAG_SCROLL_CHAIN_VER|LV_OBJ_FLAG_SCROLL_ELASTIC|LV_OBJ_FLAG_SCROLL_MOMENTUM|LV_OBJ_FLAG_SCROLL_WITH_ARROW|LV_OBJ_FLAG_SNAPPABLE);
             lv_obj_set_style_text_font(obj, &lv_font_montserrat_26, LV_PART_MAIN | LV_STATE_DEFAULT);

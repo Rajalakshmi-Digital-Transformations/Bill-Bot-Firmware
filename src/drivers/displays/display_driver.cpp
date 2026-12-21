@@ -1,4 +1,6 @@
 #include "display_driver.h"
+#include "ui/images.h"
+#include "ui/screens.h"
 
 static const uint16_t screenWidth = 320;
 static const uint16_t screenHeight = 240;
@@ -80,16 +82,44 @@ void setupDisplay()
 
     ui_init();
     displayStatus("Loading...", 100);
-    unsigned long start = millis();
-    while (millis() - start < 8000)
-    {
-        handleDisplay();
-    }
+
+    // Boot splash sequence: RIT -> Bill Bot -> RIT ONE -> Status
+    lv_obj_t *rit_one_screen = lv_obj_create(0);
+    lv_obj_set_pos(rit_one_screen, 0, 0);
+    lv_obj_set_size(rit_one_screen, screenWidth, screenHeight);
+    lv_obj_t *rit_one_img = lv_img_create(rit_one_screen);
+    lv_img_set_src(rit_one_img, &img_rit_one);
+    lv_obj_center(rit_one_img);
+
+    auto waitSplash = [](unsigned long durationMs) {
+        unsigned long start = millis();
+        while (millis() - start < durationMs)
+        {
+            lv_timer_handler();
+            delay(5);
+        }
+    };
+
+    // rit_screen is loaded initially by ui_init()
+    waitSplash(2500);
+
+    lv_scr_load_anim(objects.bill_bot_screen, LV_SCR_LOAD_ANIM_FADE_IN, 200, 0, false);
+    waitSplash(2500);
+
+    lv_scr_load_anim(rit_one_screen, LV_SCR_LOAD_ANIM_FADE_IN, 200, 0, false);
+    waitSplash(2500);
+
+    lv_scr_load_anim(objects.status_screen, LV_SCR_LOAD_ANIM_FADE_IN, 200, 0, false);
+    waitSplash(500);
 }
 
 void displayStatus(String status, int milliseconds)
 {
     set_var_status(status.c_str());
+    if (objects.obj0 != NULL)
+    {
+        lv_label_set_text(objects.obj0, status.c_str());
+    }
     unsigned long start = millis();
     while (millis() - start < milliseconds)
     {
@@ -101,7 +131,6 @@ void displayStatus(String status, int milliseconds)
 void handleDisplay()
 {
     lv_timer_handler();
-    ui_tick();
     delay(5);
 }
 

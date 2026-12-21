@@ -1,0 +1,89 @@
+name: Build & Release Firmware
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="v${{ inputs.version#v }}"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Building Bill-Bot firmware release: ${TAG} (version ${VERSION})"
+
+      - name: Inject firmware version into constants.h
+        shell: bash
+        run: |
+          sed -i 's/^#define FIRMWARE_VERSION ".*"/#define FIRMWARE_VERSION "${{ steps.ver.outputs.version }}"/' src/utils/constants.h
+          grep "FIRMWARE_VERSION" src/utils/constants.h
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            .pio/libdeps
+          key: ${{ runner.os }}-pio-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build ESP32 firmware
+        run: pio run -e esp32dev
+
+      - name: Package release artifacts
+        shell: bash
+        run: |
+          mkdir -p release
+          cp .pio/build/esp32dev/firmware.bin release/firmware.bin
+          printf "%s" "${{ steps.ver.outputs.version }}" > release/version.txt
+          md5sum release/firmware.bin | awk '{print $1}' > release/firmware.md5
+          echo "=== Release artifacts ==="
+          ls -lh release/
+          echo "version.txt: $(cat release/version.txt)"
+          echo "firmware.md5: $(cat release/firmware.md5)"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Bill-Bot Firmware ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          make_latest: "true"
+          files: |
+            release/firmware.bin
+            release/version.txt
+            release/firmware.md5

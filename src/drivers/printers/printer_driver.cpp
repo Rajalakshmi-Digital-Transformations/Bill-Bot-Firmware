@@ -177,8 +177,7 @@ bool noPaper()
         
         // DLE EOT 4 response:
         // Bit 5,6: 11 if roll paper end sensor detects paper not present.
-        // Bit 2,3: 11 if roll paper near-end sensor detects paper not present.
-        if ((status & 0x60) == 0x60 || (status & 0x0C) == 0x0C)
+        if ((status & 0x60) == 0x60)
         {
             printer.write(reset_command, sizeof(reset_command)); // Flush buffer to drop order
             return true; // Paper is OUT
@@ -189,10 +188,9 @@ bool noPaper()
         }
     }
     
-    // Default to true (paper out / printer offline) if printer does not respond
-    // This strictly prevents the device from buffering print data to a dead printer
-    printer.write(reset_command, sizeof(reset_command)); // Flush buffer
-    return true;
+    // If printer does not respond to DLE EOT 4 (e.g. unsupported or RX disconnected),
+    // assume paper is available so printing is not falsely blocked.
+    return false;
 }
 
 void printDemoTest()

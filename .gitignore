@@ -3,7 +3,3 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
-src/utils/constants.cpp
-src/utils/constants.h
-src/utils/dynamics.cpp
-src/utils/dynamics.h

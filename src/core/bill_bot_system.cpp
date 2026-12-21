@@ -9,11 +9,12 @@ void setupSystem()
     setupQrScanner();
     setupPrinter();
 
-    currentVersion = readFirmwareVersion();
+    currentVersion = String(FIRMWARE_VERSION);
+    saveFirmwareVersion(currentVersion);
     apiKey = readApiKey();
 
     setupWifi();
-    // checkFirmwareUpdate();
+    checkFirmwareUpdate();
     sendLog("Firmware Version: " + currentVersion);
 
     checkApiKey();
