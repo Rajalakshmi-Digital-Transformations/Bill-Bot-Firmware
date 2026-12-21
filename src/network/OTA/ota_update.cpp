@@ -3,10 +3,13 @@
 namespace
 {
   const int OTA_MAX_RETRIES = 4;
+  const int OTA_CHECK_RETRIES = 2;
   const int OTA_MAX_REDIRECTS = 5;
   const int OTA_HTTP_TIMEOUT_MS = 30000;
   const int OTA_CONNECT_TIMEOUT_MS = 15000;
   const int OTA_HANDSHAKE_TIMEOUT_S = 15;
+  const int OTA_CHECK_TIMEOUT_MS = 6000;
+  const int OTA_CHECK_HANDSHAKE_S = 6;
   const size_t OTA_STREAM_CHUNK_SIZE = 1024;
   const uint32_t OTA_READ_STALL_TIMEOUT_MS = 15000;
 
@@ -116,10 +119,13 @@ namespace
 
   // Performs a single HTTPS hop with a fresh WiFiClientSecure.
   // If response is 3xx, writes Location header to outLocation and returns the 3xx code.
-  int singleHttpsGet(const String &url, WiFiClientSecure &client, HTTPClient &http, String &outLocation)
+  int singleHttpsGet(const String &url, WiFiClientSecure &client, HTTPClient &http, String &outLocation,
+                     int connectTimeoutMs = OTA_CONNECT_TIMEOUT_MS,
+                     int readTimeoutMs = OTA_HTTP_TIMEOUT_MS,
+                     int handshakeTimeoutS = OTA_HANDSHAKE_TIMEOUT_S)
   {
     client.setInsecure();
-    client.setHandshakeTimeout(OTA_HANDSHAKE_TIMEOUT_S);
+    client.setHandshakeTimeout(handshakeTimeoutS);
 
     const char *headerKeys[] = {"Location"};
     if (!http.begin(client, url))
@@ -129,8 +135,8 @@ namespace
     }
 
     http.collectHeaders(headerKeys, 1);
-    http.setConnectTimeout(OTA_CONNECT_TIMEOUT_MS);
-    http.setTimeout(OTA_HTTP_TIMEOUT_MS);
+    http.setConnectTimeout(connectTimeoutMs);
+    http.setTimeout(readTimeoutMs);
     http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     http.setReuse(false);
     http.addHeader("Cache-Control", "no-cache");
@@ -145,9 +151,14 @@ namespace
   }
 
   // Fetches text content from a URL, creating a fresh TLS client for every redirect hop.
-  bool fetchTextFile(const String &startUrl, String &outBody)
+  bool fetchTextFile(const String &startUrl, String &outBody,
+                     int maxRetries = OTA_MAX_RETRIES,
+                     int connectTimeoutMs = OTA_CONNECT_TIMEOUT_MS,
+                     int readTimeoutMs = OTA_HTTP_TIMEOUT_MS,
+                     int handshakeTimeoutS = OTA_HANDSHAKE_TIMEOUT_S,
+                     int retryDelayMs = 2000)
   {
-    for (int attempt = 1; attempt <= OTA_MAX_RETRIES; attempt++)
+    for (int attempt = 1; attempt <= maxRetries; attempt++)
     {
       if (WiFi.status() != WL_CONNECTED)
         return false;
@@ -161,7 +172,8 @@ namespace
         HTTPClient http;
         String location = "";
 
-        int code = singleHttpsGet(currentUrl, client, http, location);
+        int code = singleHttpsGet(currentUrl, client, http, location,
+                                  connectTimeoutMs, readTimeoutMs, handshakeTimeoutS);
         if (code == HTTP_CODE_OK)
         {
           outBody = http.getString();
@@ -180,7 +192,7 @@ namespace
         }
 
         Serial.printf("[OTA] Attempt %d/%d hop %d: GET %s -> HTTP %d (free heap: %u)\n",
-                      attempt, OTA_MAX_RETRIES, hop, currentUrl.c_str(), code, (unsigned)ESP.getFreeHeap());
+                      attempt, maxRetries, hop, currentUrl.c_str(), code, (unsigned)ESP.getFreeHeap());
         http.end();
         client.stop();
         done = true;
@@ -189,19 +201,24 @@ namespace
 
       if (!done)
       {
-        Serial.printf("[OTA] Attempt %d/%d: Too many redirects.\n", attempt, OTA_MAX_RETRIES);
+        Serial.printf("[OTA] Attempt %d/%d: Too many redirects.\n", attempt, maxRetries);
       }
 
-      if (attempt < OTA_MAX_RETRIES)
-        delay(2000);
+      if (attempt < maxRetries)
+        delay(retryDelayMs);
     }
     return false;
   }
 
-  // Fetch latest version string directly from versionUrl (ota.rit-services.in/version.txt)
+  // Fast version check from versionUrl (ota.rit-services.in/version.txt)
   bool fetchLatestVersion(String &outVersion)
   {
-    return fetchTextFile(versionUrl, outVersion);
+    return fetchTextFile(versionUrl, outVersion,
+                         OTA_CHECK_RETRIES,
+                         OTA_CHECK_TIMEOUT_MS,
+                         OTA_CHECK_TIMEOUT_MS,
+                         OTA_CHECK_HANDSHAKE_S,
+                         500);
   }
 
   // Resolves redirects for a binary download URL using a fresh TLS client per hop.

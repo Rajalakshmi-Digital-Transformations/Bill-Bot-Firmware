@@ -76,26 +76,32 @@ bool markOrderDelivered(String orderNumber)
 // ============================================================
 bool validateApiKey()
 {
-    HTTPClient httpClient;
-
-    httpClient.begin(validateUrl);
-    httpClient.setTimeout(10000);
-    httpClient.addHeader("Content-Type", "application/json");
-    httpClient.addHeader("X-API-KEY", apiKey);
-
-    int responseCode = httpClient.GET();
-    bool isValid = false;
-
-    if (responseCode == 200)
+    const int MAX_ATTEMPTS = 2;
+    for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)
     {
-        String data = httpClient.getString();
-        JsonDocument doc;
-        DeserializationError error = deserializeJson(doc, data);
-        if (!error)
+        HTTPClient httpClient;
+        httpClient.begin(validateUrl);
+        httpClient.setConnectTimeout(8000);
+        httpClient.setTimeout(10000);
+        httpClient.addHeader("Content-Type", "application/json");
+        httpClient.addHeader("X-API-KEY", apiKey);
+
+        int responseCode = httpClient.GET();
+        if (responseCode == 200)
         {
+            String data = httpClient.getString();
+            httpClient.end();
+
+            JsonDocument doc;
+            DeserializationError error = deserializeJson(doc, data);
+            if (error)
+            {
+                Serial.println("API Key validate JSON error; keeping stored key.");
+                return true;
+            }
+
             String status = doc["status"].as<String>();
-            isValid = (status == "VALID");
-            if (isValid)
+            if (status == "VALID")
             {
                 Serial.println("API Key validated successfully.");
                 String termName = doc["name"].as<String>();
@@ -103,16 +109,31 @@ bool validateApiKey()
                 {
                     Serial.println("Terminal: " + termName);
                 }
+                return true;
             }
+
+            Serial.println("API Key explicitly rejected by server (status: " + status + ").");
+            return false;
         }
-    }
-    else
-    {
-        Serial.printf("API Key validation failed. HTTP %d\n", responseCode);
+
+        httpClient.end();
+
+        // Only force OTP re-pairing on explicit auth rejection (401/403).
+        if (responseCode == 401 || responseCode == 403)
+        {
+            Serial.printf("API Key rejected by backend. HTTP %d\n", responseCode);
+            return false;
+        }
+
+        Serial.printf("API Key validation transient error (attempt %d/%d): HTTP %d\n",
+                      attempt, MAX_ATTEMPTS, responseCode);
+        if (attempt < MAX_ATTEMPTS)
+            delay(1000);
     }
 
-    httpClient.end();
-    return isValid;
+    // Preserve stored API key across transient network/server errors on reboot.
+    Serial.println("Keeping stored API key after transient validation error.");
+    return true;
 }
 
 // ============================================================
