@@ -470,6 +470,8 @@ void performOTA(const String &expectedMd5)
       Serial.println("[OTA] Update verified and applied! Rebooting...");
       saveFirmwareVersion(serverVersion);
       displayStatus("Updated to v" + serverVersion + "\nRebooting...", 1500);
+      Serial.flush();
+      delay(200);
       ESP.restart();
     }
     else
