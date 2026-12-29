@@ -14,8 +14,9 @@
 // Returns "responseCode:responseBody" string
 String getData(String orderNumber);
 
-// Mark an order as delivered after successful printing
-bool markOrderDelivered(String orderNumber);
+// Mark an order as delivered (atomic duplicate-scan prevention)
+// Returns HTTP response code (200 = print allowed, 409 = already delivered)
+int markOrderDelivered(String orderNumber);
 
 // OTP-based pairing with the Spring Boot backend
 // Generates OTP, displays on screen, polls /api/terminals/pair

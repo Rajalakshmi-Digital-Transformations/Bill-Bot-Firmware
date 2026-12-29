@@ -5,10 +5,25 @@ std::map<int, std::vector<OrderItem>> groupedOrders;
 
 // ============================================================
 // ORDER GROUPING
-// Groups order items by stallId for separate counter prints.
-// The Spring Boot backend provides items with stallId and
-// stallName directly — no separate counter lookup needed.
+// Groups invoice items under key 0 (single receipt print).
+// Matches Tillo POS data.items[] format:
+// { "name", "qty", "unit_price", "line_total" }
 // ============================================================
+
+static double parseJsonDouble(JsonVariant value)
+{
+    if (value.is<const char *>())
+    {
+        const char *str = value.as<const char *>();
+        return str ? atof(str) : 0.0;
+    }
+    if (value.is<double>() || value.is<float>() || value.is<long>() || value.is<int>())
+    {
+        return value.as<double>();
+    }
+    String s = value.as<String>();
+    return s.isEmpty() ? 0.0 : atof(s.c_str());
+}
 
 void groupOrders(JsonArray orders)
 {
@@ -18,15 +33,12 @@ void groupOrders(JsonArray orders)
     for (JsonObject order : orders)
     {
         OrderItem item;
-        item.name = order["productName"].as<String>();
-        item.stallId = order["stallId"].as<int>();
-        item.productId = order["productId"].as<long>();
-        item.stallName = order["stallName"].as<String>();
-        // Price is already in rupees from Spring Boot — no /100 conversion needed
-        item.price = order["price"].as<double>();
-        item.quantity = order["quantity"].as<int>();
+        item.name = order["name"].as<String>();
+        item.quantity = parseJsonDouble(order["qty"]);
+        item.price = parseJsonDouble(order["unit_price"]);
+        item.lineTotal = parseJsonDouble(order["line_total"]);
 
-        groupedOrders[item.stallId].push_back(item);
+        groupedOrders[0].push_back(item);
     }
 }
 
@@ -39,22 +51,22 @@ void printEachItem(OrderItem item, int &quantityCount, double &quantityTotal, in
     String name = item.name;
     name.toUpperCase();
     double price = item.price;
-    int quantity = item.quantity;
-    double total = price * quantity;
+    int quantity = (int)(item.quantity + 0.5);
+    double total = (item.lineTotal > 0.0) ? item.lineTotal : (price * item.quantity);
     printItem(name, quantity, price, total);
 
     quantityCount += quantity;
     quantityTotal += total;
     itemCount++;
 
-    Serial.printf("Name: %s | Price: %.2f INR | Qty: %d | Total: %.2f INR\n",
-                  name.c_str(), price, quantity, total);
+    Serial.printf("Name: %s | Price: %.2f INR | Qty: %.3f | Total: %.2f INR\n",
+                  name.c_str(), price, item.quantity, total);
 }
 
 // ============================================================
 // PRINT GROUPED ORDERS
-// Prints one receipt per stall/counter.
-// After all are printed, marks the order as delivered.
+// Prints the receipt. Atomic delivery marking is performed
+// before calling this function.
 // ============================================================
 
 bool printGroupedOrders(String orderNumber, String date, String time, String billNo, String userName)
@@ -72,20 +84,8 @@ bool printGroupedOrders(String orderNumber, String date, String time, String bil
         double quantityTotal = 0;
         int quantityCount = 0;
         int itemCount = 0;
-        int stallId = entry.first;
 
-        // Get stall name from the first item in this group
         String stallName = "Counter";
-        if (!entry.second.empty())
-        {
-            stallName = entry.second[0].stallName;
-            if (stallName.isEmpty() || stallName == "null")
-            {
-                stallName = "Counter " + String(stallId);
-            }
-        }
-
-        Serial.println("Stall Name: " + stallName);
         if (entry.second.empty())
         {
             continue;
@@ -102,15 +102,13 @@ bool printGroupedOrders(String orderNumber, String date, String time, String bil
 
         if (noPaper())
         {
-            sendLog("Paper Out | Order - " + orderNumber + " | Stall - " + String(stallId));
+            sendLog("Paper Out | Order - " + orderNumber);
             return false;
         }
         Serial.printf("itemCount: %d\ntotalQuantity: %d\ngrandTotal: %.2f\n",
                       itemCount, quantityCount, quantityTotal);
     }
 
-    // Mark order as delivered on the backend after successful print
-    markOrderDelivered(orderNumber);
     return true;
 }
 
@@ -244,11 +242,17 @@ void handleFailedResponse(int responseCode, String data)
         return;
     }
 
-    if (responseCode == 401)
+    if (responseCode == 401 || responseCode == 403)
     {
-        // API key is invalid or revoked
-        sendLog("API Key Invalid/Revoked: " + String(responseCode));
+        // API key is invalid, revoked, or blocked
+        sendLog("API Key Invalid/Blocked: " + String(responseCode));
         requestNewPairing();
+        return;
+    }
+
+    if (responseCode == 409)
+    {
+        displayStatus("Already delivered", 500);
         return;
     }
 

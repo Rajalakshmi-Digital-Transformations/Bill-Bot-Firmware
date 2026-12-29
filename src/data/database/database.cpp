@@ -41,9 +41,10 @@ String getData(String orderNumber)
 // ============================================================
 // MARK ORDER AS DELIVERED
 // POST /api/terminals/orders/{orderNumber}/delivered
-// Called after bill is successfully printed.
+// Returns HTTP status code for atomic duplicate-scan prevention.
+// Only HTTP 200 authorizes printing/dispensing.
 // ============================================================
-bool markOrderDelivered(String orderNumber)
+int markOrderDelivered(String orderNumber)
 {
     HTTPClient httpClient;
     String path = orderDeliveredUrl + orderNumber + "/delivered";
@@ -55,10 +56,13 @@ bool markOrderDelivered(String orderNumber)
 
     int responseCode = httpClient.POST("");
 
-    bool success = (responseCode >= 200 && responseCode < 300);
-    if (success)
+    if (responseCode == 200)
     {
-        Serial.println("Order marked as delivered.");
+        Serial.println("Order marked as delivered (HTTP 200).");
+    }
+    else if (responseCode == 409)
+    {
+        Serial.printf("Order already delivered (HTTP 409): %s\n", orderNumber.c_str());
     }
     else
     {
@@ -66,7 +70,7 @@ bool markOrderDelivered(String orderNumber)
         sendLog("Failed to mark delivered: " + orderNumber + " HTTP " + String(responseCode));
     }
     httpClient.end();
-    return success;
+    return responseCode;
 }
 
 // ============================================================

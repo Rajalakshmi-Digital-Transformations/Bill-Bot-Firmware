@@ -11,15 +11,13 @@
 #include <map>
 #include <vector>
 
-// Order item structure — matches Spring Boot backend response
+// Order item structure — matches Tillo POS invoice backend response
 struct OrderItem
 {
-    String name;         // productName from backend
-    int stallId;         // stallId (replaces old counterId)
-    long productId;      // product database ID
-    String stallName;    // stallName (replaces old counterName)
-    int quantity;
-    double price;        // price in rupees (no /100 conversion needed)
+    String name;         // name from backend
+    double quantity;     // qty (parsed from string e.g. "1.000")
+    double price;        // unit_price (parsed from string e.g. "40.00")
+    double lineTotal;    // line_total (parsed from string e.g. "40.00")
 };
 
 // OTP generation
